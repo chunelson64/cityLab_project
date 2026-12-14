@@ -22,5 +22,7 @@ if(BUILD_TESTING)
   set(ament_cmake_cpplint_FOUND TRUE)
   ament_lint_auto_find_test_dependencies()
 endif()
-
+add_executable(patrol src/patrol.cpp)
+ament_target_dependencies(patrol rclcpp)
+install(TARGETS patrol DESTINATION lib/${PROJECT_NAME})
 ament_package()
