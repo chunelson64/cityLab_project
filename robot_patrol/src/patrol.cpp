@@ -13,7 +13,7 @@ public:
     scan_sub_ = create_subscription<sensor_msgs::msg::LaserScan>(
         "/fastbot_1/scan", rclcpp::SensorDataQoS(),
         [this](sensor_msgs::msg::LaserScan::ConstSharedPtr scan) {
-          constexpr double front_angle = 0.5236; // 30 degrees
+          constexpr double front_angle = 0.3491; // 20 degrees
           float nearest = std::numeric_limits<float>::infinity();
           for (std::size_t i = 0; i < scan->ranges.size(); ++i) {
             const double angle = scan->angle_min + i * scan->angle_increment;
@@ -26,7 +26,8 @@ public:
           }
           if (std::isfinite(nearest)) {
             RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), 2000,
-                                 "Nearest ahead: %.2f m", nearest);
+                                 "Nearest ahead: %.2f m | Decision: %s",
+                                 nearest, nearest < 0.35f ? "TURN" : "FORWARD");
           } else {
             RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), 2000,
                                  "No valid range ahead");
