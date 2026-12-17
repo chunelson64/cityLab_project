@@ -58,9 +58,9 @@ public:
             }
           }
 
-          RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), 2000,
-                               "Nearest ahead: %.2f m | Decision: %s",
-                               nearest, decision);
+        RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), 2000,
+                     "Ahead: %.2f m | Left max: %.2f | Right max: %.2f | Decision: %s",
+                     nearest, left, right, decision);
         });
   }
 
