@@ -13,25 +13,54 @@ public:
     scan_sub_ = create_subscription<sensor_msgs::msg::LaserScan>(
         "/fastbot_1/scan", rclcpp::SensorDataQoS(),
         [this](sensor_msgs::msg::LaserScan::ConstSharedPtr scan) {
-          constexpr double front_angle = 0.3491; // 20 degrees
+          constexpr double pi = 3.14159265358979323846;
+          constexpr double front_angle = pi / 9.0;  // 20 degrees
+          constexpr double search_angle = pi / 2.0; // 90 degrees
+          constexpr float turn_distance = 0.35f;
+
           float nearest = std::numeric_limits<float>::infinity();
+          float left = -1.0f;
+          float right = -1.0f;
+
           for (std::size_t i = 0; i < scan->ranges.size(); ++i) {
-            const double angle = scan->angle_min + i * scan->angle_increment;
             const float distance = scan->ranges[i];
-            if (std::abs(angle) <= front_angle && std::isfinite(distance) &&
-                distance >= scan->range_min && distance <= scan->range_max &&
-                distance < nearest) {
+            if (!std::isfinite(distance) ||
+                distance < scan->range_min || distance > scan->range_max) {
+              continue;
+            }
+
+            const double raw_angle = scan->angle_min + i * scan->angle_increment;
+            const double angle = std::remainder(raw_angle, 2.0 * pi);
+
+            if (std::abs(angle) <= front_angle && distance < nearest) {
               nearest = distance;
             }
+            if (angle > 0.0 && angle <= search_angle && distance > left) {
+              left = distance;
+            }
+            if (angle < 0.0 && angle >= -search_angle && distance > right) {
+              right = distance;
+            }
           }
-          if (std::isfinite(nearest)) {
-            RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), 2000,
-                                 "Nearest ahead: %.2f m | Decision: %s",
-                                 nearest, nearest < 0.35f ? "TURN" : "FORWARD");
-          } else {
+
+          if (!std::isfinite(nearest)) {
             RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), 2000,
                                  "No valid range ahead");
+            return;
           }
+
+          const char *decision = "FORWARD";
+          if (nearest < turn_distance) {
+            if (left < 0.0f && right < 0.0f) {
+              decision = "NO VALID TURN";
+            } else {
+              decision = left >= right ? "LEFT" : "RIGHT";
+            }
+          }
+
+          RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), 2000,
+                               "Nearest ahead: %.2f m | Decision: %s",
+                               nearest, decision);
         });
   }
 
