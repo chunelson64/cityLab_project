@@ -1,0 +1,71 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+  - Class: rviz_common/Views
+    Name: Views
+Visualization Manager:
+  Class: ""
+  Global Options:
+    Fixed Frame: fastbot_1_odom
+    Background Color: 48; 48; 48
+    Frame Rate: 30
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Enabled: true
+      Plane Cell Count: 50
+      Cell Size: 0.1
+    - Class: rviz_default_plugins/Axes
+      Name: Axes
+      Enabled: true
+      Length: 2.5
+      Radius: 0.01
+    - Class: rviz_default_plugins/RobotModel
+      Name: RobotModel
+      Enabled: true
+      Description Source: Topic
+      Description Topic:
+        Value: /fastbot_1_robot_description
+        Reliability Policy: Reliable
+        Durability Policy: Transient Local
+    - Class: rviz_default_plugins/TF
+      Name: TF
+      Enabled: true
+      Show Names: true
+      Marker Scale: 0.5
+    - Class: rviz_default_plugins/LaserScan
+      Name: LaserScan
+      Enabled: true
+      Topic:
+        Value: /fastbot_1/scan
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+      Style: Spheres
+      Size (m): 0.025
+    - Class: rviz_default_plugins/Odometry
+      Name: Odometry
+      Enabled: true
+      Topic:
+        Value: /fastbot_1/odom
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+      Position Tolerance: 0.1
+      Angle Tolerance: 0.314159
+      Keep: 250
+      Shape:
+        Value: Arrow
+        Color: 255; 255; 0
+        Shaft Length: 0.25
+        Shaft Radius: 0.025
+        Head Length: 0.1
+        Head Radius: 0.05
+      Covariance:
+        Value: false
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Target Frame: <Fixed Frame>
+      Distance: 3.5
+      Yaw: 3.14159
+      Pitch: 1.5698
+      Focal Point: {X: 0, Y: 0, Z: 0}
