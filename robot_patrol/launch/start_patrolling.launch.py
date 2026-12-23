@@ -13,8 +13,8 @@ def generate_launch_description():
     ])
 
     return LaunchDescription([
-        DeclareLaunchArgument('use_sim_time', default_value='true',
-                              description='Use the FastBot simulation clock.'),
+        DeclareLaunchArgument('use_sim_time', default_value='false',
+                              description='Use the simulation clock instead of the system clock.'),
         Node(package='robot_patrol', executable='patrol', output='screen',
              parameters=[{'use_sim_time': use_sim_time}]),
         Node(package='rviz2', executable='rviz2', name='rviz2', output='screen',

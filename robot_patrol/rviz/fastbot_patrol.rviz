@@ -6,7 +6,7 @@ Panels:
 Visualization Manager:
   Class: ""
   Global Options:
-    Fixed Frame: fastbot_1_odom
+    Fixed Frame: odom
     Background Color: 48; 48; 48
     Frame Rate: 30
   Displays:
@@ -25,7 +25,7 @@ Visualization Manager:
       Enabled: true
       Description Source: Topic
       Description Topic:
-        Value: /fastbot_1_robot_description
+        Value: /robot_description
         Reliability Policy: Reliable
         Durability Policy: Transient Local
     - Class: rviz_default_plugins/TF
@@ -37,7 +37,7 @@ Visualization Manager:
       Name: LaserScan
       Enabled: true
       Topic:
-        Value: /fastbot_1/scan
+        Value: /scan
         Reliability Policy: Best Effort
         Durability Policy: Volatile
       Style: Spheres
@@ -46,7 +46,7 @@ Visualization Manager:
       Name: Odometry
       Enabled: true
       Topic:
-        Value: /fastbot_1/odom
+        Value: /odom
         Reliability Policy: Best Effort
         Durability Policy: Volatile
       Position Tolerance: 0.1

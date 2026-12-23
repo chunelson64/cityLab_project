@@ -15,9 +15,9 @@ class Patrol : public rclcpp::Node {
 
 public:
   Patrol() : Node("patrol") {
-    cmd_pub_ = create_publisher<Twist>("/fastbot_1/cmd_vel", 10);
+    cmd_pub_ = create_publisher<Twist>("/cmd_vel", 10);
     scan_sub_ = create_subscription<Scan>(
-        "/fastbot_1/scan", rclcpp::SensorDataQoS(),
+        "/scan", rclcpp::SensorDataQoS(),
         [this](Scan::ConstSharedPtr scan) {
           latest_scan_ = scan;
           last_received_ = Clock::now();
