@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Complete RViz's private TF stream using the real FastBot wheel encoders."""
+
+import math
+import xml.etree.ElementTree as ET
+
+from geometry_msgs.msg import TransformStamped
+from rcl_interfaces.msg import ParameterType
+from rcl_interfaces.srv import GetParameters
+import rclpy
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from serial_motor_msgs.msg import EncoderVals
+from std_msgs.msg import String
+from tf2_msgs.msg import TFMessage
+
+
+JOINTS = ('wheel_left_joint', 'wheel_right_joint')
+
+
+def multiply(q, r):
+    """Hamilton product, with scalar component last as in geometry_msgs."""
+    x, y, z, w = q
+    a, b, c, d = r
+    return (w*a + x*d + y*c - z*b, w*b - x*c + y*d + z*a,
+            w*c + x*b - y*a + z*d, w*d - x*a - y*b - z*c)
+
+
+def origin_quaternion(rpy):
+    roll, pitch, yaw = (v / 2 for v in rpy)
+    rx = (math.sin(roll), 0., 0., math.cos(roll))
+    ry = (0., math.sin(pitch), 0., math.cos(pitch))
+    rz = (0., 0., math.sin(yaw), math.cos(yaw))
+    return multiply(multiply(rz, ry), rx)
+
+
+class Wheel:
+    def __init__(self, joint):
+        if joint.get('type') != 'continuous':
+            raise ValueError(f"{joint.get('name')} is not continuous")
+        self.parent = joint.find('parent').attrib['link']
+        self.child = joint.find('child').attrib['link']
+        origin = joint.find('origin')
+        self.xyz = tuple(map(float, origin.attrib['xyz'].split()))
+        self.orientation = origin_quaternion(map(float, origin.attrib['rpy'].split()))
+        axis = tuple(map(float, joint.find('axis').attrib['xyz'].split()))
+        norm = math.sqrt(sum(v*v for v in axis))
+        if len(self.xyz) != 3 or len(axis) != 3 or not norm:
+            raise ValueError('Invalid URDF wheel geometry')
+        self.axis = tuple(v / norm for v in axis)
+        self.last_count = None
+        self.ticks = 0
+
+    def transform(self, count, cpr, stamp):
+        # The firmware counts are signed 32-bit cumulative values, not deltas.
+        if self.last_count is None:
+            self.ticks = count
+        else:
+            self.ticks += (count - self.last_count + 2**31) % 2**32 - 2**31
+        self.last_count = count
+        half_angle = math.pi * (self.ticks % cpr) / cpr
+        s = math.sin(half_angle)
+        joint_rotation = (*[v*s for v in self.axis], math.cos(half_angle))
+        q = multiply(self.orientation, joint_rotation)
+        out = TransformStamped()
+        out.header.stamp = stamp
+        out.header.frame_id = self.parent
+        out.child_frame_id = self.child
+        p = out.transform.translation
+        p.x, p.y, p.z = self.xyz
+        r = out.transform.rotation
+        r.x, r.y, r.z, r.w = q
+        return out
+
+
+class WheelTf(Node):
+    def __init__(self):
+        super().__init__('fastbot_wheel_tf')
+        self.wheels = []
+        self.native_children = set()
+        self.cpr = None
+        self.pending = None
+        dynamic = QoSProfile(depth=100, reliability=ReliabilityPolicy.BEST_EFFORT)
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.output = self.create_publisher(TFMessage, '/robot_patrol/rviz_tf', 100)
+        self.create_subscription(TFMessage, '/tf', self.forward, dynamic)
+        self.create_subscription(TFMessage, '/tf_static', self.remember_children, latched)
+        self.create_subscription(String, '/robot_description', self.description, latched)
+        self.create_subscription(EncoderVals, '/encoder_vals', self.encoders, dynamic)
+        self.driver = self.create_client(GetParameters, '/serial_motor_driver/get_parameters')
+        self.poll = self.create_timer(1., self.read_cpr)
+
+    def remember_children(self, msg):
+        self.native_children.update(t.child_frame_id for t in msg.transforms)
+
+    def forward(self, msg):
+        self.remember_children(msg)
+        self.output.publish(msg)
+
+    def description(self, msg):
+        try:
+            joints = ET.fromstring(msg.data).findall('joint')
+            by_name = {j.get('name'): j for j in joints}
+            self.wheels = [Wheel(by_name[name]) for name in JOINTS]
+        except (ET.ParseError, KeyError, AttributeError, ValueError) as error:
+            self.wheels = []
+            self.get_logger().error(f'Cannot read the two wheel joints from /robot_description: {error}')
+
+    def read_cpr(self):
+        if self.pending is None:
+            if self.driver.service_is_ready():
+                self.pending = self.driver.call_async(GetParameters.Request(names=['encoder_cpr']))
+            return
+        if not self.pending.done():
+            return
+        try:
+            value = self.pending.result().values[0]
+            if value.type == ParameterType.PARAMETER_INTEGER and value.integer_value > 0:
+                self.cpr = value.integer_value
+                self.get_logger().info(f'Using {self.cpr} counts/rev from /serial_motor_driver')
+                self.poll.cancel()
+        except (RuntimeError, IndexError) as error:
+            self.get_logger().warn(f'Could not read encoder_cpr: {error}')
+        self.pending = None
+
+    def encoders(self, msg):
+        if not self.wheels or self.cpr is None:
+            return
+        counts = (msg.mot_1_enc_val, msg.mot_2_enc_val)
+        stamp = self.get_clock().now().to_msg()
+        transforms = [wheel.transform(count, self.cpr, stamp)
+                      for wheel, count in zip(self.wheels, counts)
+                      if wheel.child not in self.native_children]
+        if transforms:
+            self.output.publish(TFMessage(transforms=transforms))
+
+
+def main():
+    rclpy.init()
+    node = WheelTf()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == '__main__':
+    main()
