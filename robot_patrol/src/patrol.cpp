@@ -15,9 +15,9 @@ class Patrol : public rclcpp::Node {
 
 public:
   Patrol() : Node("patrol") {
-    cmd_pub_ = create_publisher<Twist>("/cmd_vel", 10);
+    cmd_pub_ = create_publisher<Twist>("/cmd_vel", 1);
     scan_sub_ = create_subscription<Scan>(
-        "/scan", rclcpp::SensorDataQoS(),
+        "/scan", rclcpp::SensorDataQoS().keep_last(1),
         [this](Scan::ConstSharedPtr scan) {
           latest_scan_ = scan;
           last_received_ = Clock::now();
@@ -30,12 +30,40 @@ public:
 private:
   void control_tick() {
     Twist cmd;
-    if (!latest_scan_ || Clock::now() - last_received_ > std::chrono::seconds(1)) {
+    if (!latest_scan_) {
       cmd_pub_->publish(cmd);
-      RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), 2000, "STOP: waiting for a fresh scan");
+      RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), 2000, "STOP: waiting for the first /scan");
       return;
     }
     const auto &scan = latest_scan_;
+    constexpr std::chrono::seconds scan_timeout{1};
+    const auto receive_age = Clock::now() - last_received_;
+    if (receive_age > scan_timeout) {
+      cmd_pub_->publish(cmd);
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
+                           "STOP: no new /scan for %.2f s",
+                           std::chrono::duration<double>(receive_age).count());
+      return;
+    }
+
+    // A delayed scan can have a recent callback time. Check acquisition time
+    // separately, allowing one control period of clock skew between hosts.
+    const auto &stamp = scan->header.stamp;
+    if (stamp.sec < 0 || stamp.nanosec >= 1000000000u ||
+        (stamp.sec == 0 && stamp.nanosec == 0)) {
+      cmd_pub_->publish(cmd);
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000, "STOP: /scan has no valid timestamp");
+      return;
+    }
+    const auto scan_time = rclcpp::Time(stamp, get_clock()->get_clock_type());
+    const std::chrono::nanoseconds source_age{(now() - scan_time).nanoseconds()};
+    if (source_age > scan_timeout || source_age < -std::chrono::milliseconds(100)) {
+      cmd_pub_->publish(cmd);
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
+                           "STOP: /scan timestamp age %.2f s; check transport and clock alignment",
+                           std::chrono::duration<double>(source_age).count());
+      return;
+    }
 
     constexpr double pi = 3.14159265358979323846;
     constexpr double front_angle = pi / 9.0;  // 20 degrees
